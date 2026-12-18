@@ -205,6 +205,14 @@ def test_type_chunks_and_scroll_direction():
     assert plan("scroll 10 10 0 -5")[1].dy == 1
 
 
+def test_type_chunks_keep_crlf_together():
+    from freefall.commands import Command
+
+    cmd = Command("type", {"text": "x" * 19 + "\r\n" + "y"}, "", 0)
+    evs = plan_events(cmd, None, HeldState())
+    assert [e.text for e in evs] == ["x" * 19 + "\r\n", "y"]
+
+
 def test_drag_has_down_moves_up():
     kinds = [e.kind for e in plan("drag 0 0 100 100") if e.kind != "sleep"]
     assert kinds[0] == "mouse_move" and kinds[1] == "mouse_down" and kinds[-1] == "mouse_up"

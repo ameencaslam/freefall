@@ -101,6 +101,7 @@ class Executor:
         prev: OSEvent | None = None
         count = self.user_event_count if self.live and res.command.verb == "type" else None
         before = count() if count is not None else 0
+        pace_type = getattr(self.backend, "pace_type", None)
         posted = 0
         for index, ev in enumerate(res.events, 1):
             if self.killswitch.stopped:
@@ -126,6 +127,8 @@ class Executor:
                 if count is not None and count() != before:
                     res.error = "typing interrupted by user input"
                     break
+            if ev.kind == "unicode" and pace_type is not None:
+                pace_type(index == len(res.events))
             if ev.kind == "key_down" and ev.key not in self.held.keys:
                 self.held.keys.append(ev.key)
             elif ev.kind == "key_up" and ev.key in self.held.keys:

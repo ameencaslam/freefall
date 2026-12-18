@@ -129,8 +129,24 @@ def plan_events(cmd: Command, mapping: Mapping | None, held: HeldState, type_chu
     if v == "type":
         text = a["text"]
         evs = []
-        for i in range(0, len(text), type_chunk):
-            evs.append(OSEvent("unicode", text=text[i : i + type_chunk], flags=f))
+        chunk = ""
+        units = 0
+        i = 0
+        while i < len(text):
+            if text[i] == "\r" and i + 1 < len(text) and text[i + 1] == "\n":
+                unit = "\r\n"
+                i += 2
+            else:
+                unit = text[i]
+                i += 1
+            if units == type_chunk:
+                evs.append(OSEvent("unicode", text=chunk, flags=f))
+                chunk = ""
+                units = 0
+            chunk += unit
+            units += 1
+        if chunk:
+            evs.append(OSEvent("unicode", text=chunk, flags=f))
         return evs
 
     if v == "press":
