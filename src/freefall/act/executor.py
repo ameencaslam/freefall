@@ -117,6 +117,10 @@ class Executor:
                 break
             self.backend.post(ev)
             posted = index
+            if ev.kind == "unicode" and pace_type is not None:
+                # Pace before yielding to queued input so a takeover that lands
+                # during the pause is seen before the next key or Enter posts.
+                pace_type(index == len(res.events))
             if self.live and ev.kind == "unicode":
                 # Backends pace each chunk synchronously. Let queued stops run
                 # before the next chunk or a following command such as Enter.
@@ -127,8 +131,6 @@ class Executor:
                 if count is not None and count() != before:
                     res.error = "typing interrupted by user input"
                     break
-            if ev.kind == "unicode" and pace_type is not None:
-                pace_type(index == len(res.events))
             if ev.kind == "key_down" and ev.key not in self.held.keys:
                 self.held.keys.append(ev.key)
             elif ev.kind == "key_up" and ev.key in self.held.keys:
