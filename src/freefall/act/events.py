@@ -139,12 +139,17 @@ def plan_events(cmd: Command, mapping: Mapping | None, held: HeldState, type_chu
             else:
                 unit = text[i]
                 i += 1
-            if units == type_chunk:
+            width = len(unit.encode("utf-16-le")) // 2
+            if chunk and units + width > type_chunk:
                 evs.append(OSEvent("unicode", text=chunk, flags=f))
                 chunk = ""
                 units = 0
             chunk += unit
-            units += 1
+            units += width
+            if units >= type_chunk:
+                evs.append(OSEvent("unicode", text=chunk, flags=f))
+                chunk = ""
+                units = 0
         if chunk:
             evs.append(OSEvent("unicode", text=chunk, flags=f))
         return evs

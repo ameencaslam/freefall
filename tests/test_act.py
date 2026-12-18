@@ -210,7 +210,12 @@ def test_type_chunks_keep_crlf_together():
 
     cmd = Command("type", {"text": "x" * 19 + "\r\n" + "y"}, "", 0)
     evs = plan_events(cmd, None, HeldState())
-    assert [e.text for e in evs] == ["x" * 19 + "\r\n", "y"]
+    assert [e.text for e in evs] == ["x" * 19, "\r\ny"]
+    assert [e.text for e in plan_events(cmd, None, HeldState(), type_chunk=1)] == ["x"] * 19 + ["\r\n", "y"]
+
+    cmd = Command("type", {"text": "\r\n" * 20}, "", 0)
+    evs = plan_events(cmd, None, HeldState())
+    assert [e.text for e in evs] == ["\r\n" * 10, "\r\n" * 10]
 
 
 def test_drag_has_down_moves_up():
