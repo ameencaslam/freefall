@@ -684,7 +684,10 @@ impl XTestInput {
             .map(|(i, _)| min + i as u8)
             .ok_or("bad_command: no free keycode for this character")?;
         self.map_spare(spare, per, keysym)?;
-        self.x.conn.sync().map_err(e)?;
+        if let Err(err) = self.x.conn.sync().map_err(e) {
+            let _ = self.map_spare(spare, per, 0);
+            return Err(err);
+        }
         if let Err(err) = self.fake(kind, spare, 0, 0) {
             let _ = self.map_spare(spare, per, 0);
             return Err(err);
