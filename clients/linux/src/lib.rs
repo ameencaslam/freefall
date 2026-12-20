@@ -114,7 +114,7 @@ pub fn with_cause(why: String, cause: Option<String>) -> String {
 /// How to start a brain when the client could not reach one.
 pub const START_HINT: &str = "Start the brain first: run `freefall serve` in another terminal and leave it open. \
      The Freefall AppImage starts a brain only for the default endpoint, if none is running. If you pass --brain with another URL, \
-     start the brain on the same port yourself (freefall serve --port N).";
+     start the brain on the same host and port yourself (freefall serve --host HOST --port N; use ::1 for an IPv6 loopback URL).";
 
 /// "cannot reach the brain" alone does not say what to do: add how to start
 /// one. Other errors stay unchanged.
@@ -476,6 +476,7 @@ mod tests {
         assert!(explained.starts_with(&refused));
         assert!(explained.contains("freefall serve"), "{explained}");
         assert!(explained.contains("Freefall AppImage"), "{explained}");
+        assert!(explained.contains("--host"), "{explained}");
         assert!(explained.contains("--port"), "{explained}");
         let other = "handshake failed: bad response".to_string();
         assert_eq!(explain(other.clone()), other);
