@@ -652,13 +652,24 @@ WIN_SHELL_WORD = re.compile(r"cmd|comspec|powershell|pwsh", re.I)
 _WIN_VARS = (r"%[A-Za-z_][\w#$@.{}()-]*+(?::[^%\r\n]*+)?%", r"![A-Za-z_][\w#$@.{}()-]*+(?::[^!\r\n]*+)?!")
 _WIN_SPLIT_VAR = re.compile("|".join(rf"(?<=[A-Za-z]){v}|{v}(?=[A-Za-z])" for v in _WIN_VARS))
 # A command name built from strings and run by the call operator & or the
-# dot: & ('Remove'+'-Item') runs Remove-Item.
-_PS_STRING = r"""(?:'([\w./-]*+)'|"([\w./-]*+)")"""
+# dot: & ('Remove'+'-Item') runs Remove-Item. A piece may hold a PowerShell
+# backtick escape in double quotes (&-Ite`m) or a doubled quote in single
+# quotes ('Rem''ove'); both decode to the character the name is run with.
+_PS_STRING = r"""(?:'((?:[\w./-]|'')*)'|"((?:[\w./-]|`.)*)")"""
 _PS_BUILT_CALL = re.compile(rf"""[&.]\s*+\(\s*+({_PS_STRING}(?:\s*+\+\s*+{_PS_STRING})++)\s*+\)""")
 
 
+def _ps_piece(match: re.Match[str]) -> str:
+    single, double = match.group(1), match.group(2)
+    if single is not None:
+        return single.replace("''", "'")
+    return re.sub(r"`(.)", r"\1", double)
+
+
 def _ps_built_name(match: re.Match[str]) -> str:
-    return "& " + "".join(a or b for a, b in re.findall(_PS_STRING, match.group(1)))
+    # A space after the name keeps the token boundary a mark may have carried
+    # (&<ZWSP>('Remove'+'-Item')<ZWSP>C:\x), so the deny sees the argument.
+    return "& " + "".join(_ps_piece(p) for p in re.finditer(_PS_STRING, match.group(1))) + " "
 
 
 def normalize_windows_for_deny(text: str, expand: bool = False) -> str:
@@ -696,6 +707,12 @@ def windows_deny_texts(text: str) -> tuple[str, ...]:
     at the type cap that halves the time on text with nothing to undo)."""
     normalized = normalize_windows_for_deny(text)
     expanded = normalize_windows_for_deny(text, expand=True)
+    # A call operator can hide behind a mark (&<ZWSP>('Remove'+'-Item')): join
+    # the name on the text without marks too, and read that as one more text.
+    stripped = _MARKS.sub("", text)
+    if stripped != text and _PS_BUILT_CALL.search(stripped):
+        joined = normalize_windows_for_deny(stripped, expand=True)
+        return tuple(dict.fromkeys((text, normalized, expanded, joined)))
     return tuple(dict.fromkeys((text, normalized, expanded)))
 
 
@@ -721,56 +738,15 @@ def _windows_caret_reading(text: str) -> str:
     return re.sub(r"`(?=[A-Za-z0-9_.-])", "", out)
 
 
-# PowerShell's call operator runs a command built from quoted string pieces:
-# `& ('Remove'+'-Item') x`, `& ("re"+"gi") save ...`. The raw pattern sees the
-# first quote as a command separator, so it cannot match the joined name.
-# Join those pieces and check the result as a command at the start of the line.
-_PS_CONCAT_CALL = re.compile(
-    r"""&\s*\(\s*((?:'(?:[^']|'')*'|"(?:[^"`]|`.)*")(?:\s*\+\s*(?:'(?:[^']|'')*'|"(?:[^"`]|`.)*"))+)\s*\)"""
-)
-_PS_CONCAT_STRING = re.compile("'[^']*'|'(?:[^']|'')*'|\"(?:[^\"`]|`.)*\"")
-
-
-def _ps_quoted_value(token: str) -> str:
-    if token[0] == "'":
-        return token[1:-1].replace("''", "'")
-    return re.sub(r"`(.)", r"\1", token[1:-1], flags=re.S)
-
-
-def _ps_concat_commands(text: str) -> list[str]:
-    joined = []
-    for match in _PS_CONCAT_CALL.finditer(text):
-        pieces = _PS_CONCAT_STRING.findall(match.group(1))
-        value = "".join(_ps_quoted_value(piece) for piece in pieces)
-        if value:
-            joined.append(value)
-    return joined
-
-
-def _ps_concat_denied(text: str) -> bool:
-    """PowerShell concatenated call-operator command names denied by the Windows pattern."""
-    for t in (text, _MARKS.sub("", text)) if _MARKS.search(text) else (text,):
-        if any(WINDOWS_DENY_TEXT.search(command) for command in _ps_concat_commands(t)):
-            return True
-        if "^" in t and any(
-            WINDOWS_DENY_TEXT.search(command)
-            for command in _ps_concat_commands(_CARET.sub("", _CMD_QUOTE_CARET.sub(r"\1", t)))
-        ):
-            return True
-    return False
-
-
 def windows_deny(text: str) -> bool:
     """WINDOWS_DENY_TEXT on the raw text, and again without cmd.exe's ^
     escapes, as the Unix check drops a backslash before a letter, and the
     same without invisible marks (_windows_search); or main's start-anywhere
-    reading (WINDOWS_DENY_TEXT_ANYWHERE) unless start sits in prose. Also
-    joins PowerShell string concatenation passed to the call operator. Then
+    reading (WINDOWS_DENY_TEXT_ANYWHERE) unless start sits in prose. Then
     WINDOWS_DENY_TEXT on _windows_caret_reading, and WINDOWS_DENY_COMMAND and
     WINDOWS_DENY_LAUNCH on windows_deny_texts: these only add denies."""
     if (
         _windows_search(WINDOWS_DENY_TEXT, text)
-        or _ps_concat_denied(text)
         or (_windows_search(WINDOWS_DENY_TEXT_ANYWHERE, text) and not prose_start(text))
     ):
         return True
