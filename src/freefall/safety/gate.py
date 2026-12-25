@@ -659,6 +659,12 @@ _PS_STRING = r"""(?:'((?:[\w./-]|'')*)'|"((?:[\w./-]|`.)*)")"""
 _PS_BUILT_CALL = re.compile(rf"""[&.]\s*+\(\s*+({_PS_STRING}(?:\s*+\+\s*+{_PS_STRING})++)\s*+\)""")
 
 
+# v1: the piece pattern and call pattern as they were, so the reading main
+# made stays one of the texts and the widened pattern only adds readings.
+_PS_STRING_V1 = r"""(?:'([\w./-]*+)'|"([\w./-]*+)")"""
+_PS_BUILT_CALL_V1 = re.compile(rf"""[&.]\s*+\(\s*+({_PS_STRING_V1}(?:\s*+\+\s*+{_PS_STRING_V1})++)\s*+\)""")
+
+
 def _ps_piece(match: re.Match[str]) -> str:
     single, double = match.group(1), match.group(2)
     if single is not None:
@@ -670,6 +676,11 @@ def _ps_built_name(match: re.Match[str]) -> str:
     return "& " + "".join(_ps_piece(p) for p in re.finditer(_PS_STRING, match.group(1)))
 
 
+def _ps_built_name_v1(match: re.Match[str]) -> str:
+    """Main's join: the two groups of the v1 piece pattern, as they read."""
+    return "& " + "".join(a or b for a, b in re.findall(_PS_STRING_V1, match.group(1)))
+
+
 def _ps_built_name_spaced(match: re.Match[str]) -> str:
     # A space after the name keeps the token boundary a mark may have carried
     # (&<ZWSP>('Remove'+'-Item')<ZWSP>C:\x), so the deny sees the argument. It
@@ -679,7 +690,9 @@ def _ps_built_name_spaced(match: re.Match[str]) -> str:
     return _ps_built_name(match) + " "
 
 
-def normalize_windows_for_deny(text: str, expand: bool = False, spaced: bool = False) -> str:
+def normalize_windows_for_deny(
+    text: str, expand: bool = False, spaced: bool = False, legacy: bool = False
+) -> str:
     """Undo cmd caret (^) and PowerShell backtick (`) escapes and quote
     splitting for the Windows deny check only; backslashes stay, as they are
     path separators. The gate checks the raw text too, so this only adds denies.
@@ -687,13 +700,18 @@ def normalize_windows_for_deny(text: str, expand: bool = False, spaced: bool = F
     & or . (`& ('Remove'+'-Item')`) and drop cmd variables inside a word: windows_deny_texts checks that as a third text,
     as it can also remove what made a deny (a %COMSPEC% touching a word).
     With spaced too, put a space after the joined name: that is one more
-    text next to the no-space name, so a name touching a suffix still denies."""
+    text next to the no-space name, so a name touching a suffix still denies.
+    With legacy, join the name with the v1 piece pattern and join instead:
+    that is main's reading, kept as one more text."""
     # cmd joins the next line on after a caret at the end of a line (d^ then
     # el on the next line runs del); a PowerShell backtick there continues
     # the command like a space.
     out = re.sub(r"\^\r?\n", "", text)
     out = re.sub(r"`\r?\n", " ", out)
-    if expand:
+    if expand and legacy:
+        # Main's own reading: the v1 piece pattern and join, with no space.
+        out = _PS_BUILT_CALL_V1.sub(_ps_built_name_v1, out)
+    elif expand:
         out = _PS_BUILT_CALL.sub(_ps_built_name_spaced if spaced else _ps_built_name, out)
     # Quotes inside or around a bare word vanish: d"e"l, d""el and 'del' run del.
     out = re.sub(r"""(['"])([\w./-]*)\1""", r"\2", out)
@@ -717,14 +735,19 @@ def windows_deny_texts(text: str) -> tuple[str, ...]:
     normalized = normalize_windows_for_deny(text)
     expanded = normalize_windows_for_deny(text, expand=True)
     spaced = normalize_windows_for_deny(text, expand=True, spaced=True)
+    # Main's reading, where a %var% touching a built name drops out of the
+    # widened one: it stays a text of its own, so no deny main made is lost.
+    main = normalize_windows_for_deny(text, expand=True, legacy=True)
     # A call operator can hide behind a mark (&<ZWSP>('Remove'+'-Item')): join
     # the name on the text without marks too, and read that as one more text.
     stripped = _MARKS.sub("", text)
     if stripped != text and _PS_BUILT_CALL.search(stripped):
         joined = normalize_windows_for_deny(stripped, expand=True)
         joined_spaced = normalize_windows_for_deny(stripped, expand=True, spaced=True)
-        return tuple(dict.fromkeys((text, normalized, expanded, spaced, joined, joined_spaced)))
-    return tuple(dict.fromkeys((text, normalized, expanded, spaced)))
+        return tuple(
+            dict.fromkeys((text, normalized, expanded, spaced, main, joined, joined_spaced))
+        )
+    return tuple(dict.fromkeys((text, normalized, expanded, spaced, main)))
 
 
 # cmd.exe drops a ^ before a character: `cmd /c ^del`, `d^el` run del. A ^
